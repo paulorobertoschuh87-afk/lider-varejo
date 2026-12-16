@@ -1,0 +1,1 @@
+{"dependencies":{"pg":"^8.23.1","qrcode":"^1.5.4"},"description":"Líder Varejo — Soluções em equipes para supermercados","engines":{"node":">=22.5"},"main":"server.js","name":"lider-varejo-app","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}

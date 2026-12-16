@@ -1,0 +1,15 @@
+# Configuração pronta para o Render GRATUITO (https://render.com)
+# No painel do Render: New > Blueprint > conecte o repositório com este projeto.
+# Depois defina DATABASE_URL (copiada do Neon/Supabase) e ADMIN_PASSWORD
+# nas variáveis de ambiente do serviço. Sem disco: os dados ficam no
+# PostgreSQL externo gratuito, então nada se perde quando o site reinicia.
+services:
+  - type: web
+    name: lider-varejo
+    runtime: docker
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
