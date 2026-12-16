@@ -81,15 +81,15 @@ function viewInicio() {
   app.innerHTML = `
   ${trialBanner()}
   <section class="hero">
-    <span class="selo">7 dias grátis para mercados testarem</span>
+    <span class="selo">1 mês grátis para mercados testarem</span>
     <h1>Funcionários para o seu supermercado, por setor, função e experiência</h1>
-    <p>Supermercados se cadastram, testam grátis por uma semana e encontram quem procura trabalho no varejo.
+    <p>Supermercados se cadastram, testam grátis por um mês e encontram quem procura trabalho no varejo.
     Trabalhadores se cadastram grátis e são encontrados pelos mercados da região.</p>
     <p class="mutado" style="color:#cfe0ff">${c.markets} mercado(s) · ${c.workers} trabalhador(es) · ${c.vacancies} vaga(s) aberta(s)</p>
   </section>
   <div class="grade">
     <div class="cartao"><h2>Sou mercado 🛒</h2>
-      <p>Cadastre seu supermercado, ganhe <strong>7 dias grátis</strong> com acesso completo e busque funcionários
+      <p>Cadastre seu supermercado, ganhe <strong>1 mês grátis</strong> com acesso completo e busque funcionários
       filtrando por setor, função, experiência, cidade e turno. Depois, plano mensal de apenas ${brl(BOOT.plans[0].priceCents)}.</p>
       <button class="botao" onclick="go('mercado')">Cadastrar meu mercado</button></div>
     <div class="cartao"><h2>Sou trabalhador 👷</h2>
@@ -105,8 +105,8 @@ function viewInicio() {
 function viewMercado() {
   app.innerHTML = `
   <div class="cartao"><h2>Cadastro do mercado</h2>
-  <p><span class="selo">7 dias grátis para testar</span></p>
-  <p class="mutado">Ao se cadastrar, seu mercado ganha automaticamente uma semana de acesso completo,
+  <p><span class="selo">1 mês grátis para testar</span></p>
+  <p class="mutado">Ao se cadastrar, seu mercado ganha automaticamente um mês de acesso completo,
   com o WhatsApp dos trabalhadores liberado. Sem compromisso: depois você decide se assina.</p>
   <div id="msg"></div>
   <form id="formMercado">
@@ -126,7 +126,7 @@ function viewMercado() {
       const r = await api('/api/register/market', { method: 'POST', body: formData(e.target) });
       await reloadBoot();
       app.innerHTML = `<div class="cartao centro"><h2>🎉 Cadastro feito, ${esc(r.market.name)}!</h2>
-        <p>Seu <strong>teste grátis de 7 dias</strong> está liberado até <strong>${fmtDate(r.market.access.trialEnd)}</strong>,
+        <p>Seu <strong>teste grátis de 1 mês</strong> está liberado até <strong>${fmtDate(r.market.access.trialEnd)}</strong>,
         com acesso completo aos trabalhadores.</p>
         <p><button class="botao" onclick="go('funcionarios')">Buscar funcionários agora</button></p></div>`;
     } catch (err) { showError(document.getElementById('msg'), err); }
@@ -275,9 +275,9 @@ function viewPublicar() {
 
 function viewPlanos() {
   app.innerHTML = `${trialBanner()}
-  <section class="hero"><span class="selo">7 dias grátis para testar</span>
+  <section class="hero"><span class="selo">1 mês grátis para testar</span>
   <h1>Planos para mercados</h1>
-  <p>Teste grátis por uma semana. Depois, continue com acesso completo: telefone dos trabalhadores liberado,
+  <p>Teste grátis por um mês. Depois, continue com acesso completo: telefone dos trabalhadores liberado,
   busca por setor, função e experiência, e publicação de vagas.</p></section>
   <div class="grade">${BOOT.plans.map((pl) => `
     <div class="cartao centro"><h3>${pl.label}</h3>
@@ -291,7 +291,7 @@ function viewPlanos() {
 async function assinar(planId) {
   const box = document.getElementById('pagamento');
   if (!BOOT.me.market) {
-    box.innerHTML = `<div class="aviso centro">Para assinar, primeiro cadastre seu mercado — você ainda ganha <strong>7 dias grátis</strong>.
+    box.innerHTML = `<div class="aviso centro">Para assinar, primeiro cadastre seu mercado — você ainda ganha <strong>1 mês grátis</strong>.
       <p><button class="botao" onclick="go('mercado')">Cadastrar meu mercado</button></p></div>`;
     box.scrollIntoView({ behavior: 'smooth' });
     return;
