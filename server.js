@@ -291,9 +291,9 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, market: await publicMarket(existing, true), returning: true });
       }
       if (existing) return sendJson(res, 409, { error: 'Já existe um mercado cadastrado com esse WhatsApp/e-mail/CNPJ. Faça login com sua senha.' });
-      // Um teste grátis por mercado: só quem nunca se cadastrou ganha os 7 dias.
+      // Um teste grátis por mercado: só quem nunca se cadastrou ganha o mês grátis.
       const trialStart = now();
-      const trialEnd = new Date(trialStart.getTime() + 7 * 86400000);
+      const trialEnd = new Date(trialStart.getTime() + 30 * 86400000);
       const info = await db.run(`INSERT INTO markets(name,cnpj,city,uf,responsible,whatsapp,email,password_hash,trial_start,trial_end,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, name, digits(cnpj), city, uf || '', responsible || '', wa, email || '',
         hashPassword(password), iso(trialStart), iso(trialEnd), iso(now()));
