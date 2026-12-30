@@ -2,22 +2,32 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Líder Varejo — Soluções em equipes para supermercados</title>
-<meta name="description" content="Supermercados encontram funcionários por setor, função e experiência. Trabalhadores se cadastram grátis. Mercados testam 7 dias grátis.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Líder Varejo — Diárias e equipes para supermercados</title>
+<meta name="description" content="Supermercados publicam diárias e encontram funcionários por setor, função e experiência. Trabalhadores escolhem os dias que querem trabalhar e se cadastram grátis.">
+<!-- App instalável (PWA) -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0a1f44">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Líder Varejo">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/styles.css">
-<link rel="icon" href="/logo.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
 </head>
 <body>
 <header class="topo">
   <a href="#" id="logoLink"><img src="/logo.png" alt="Líder Varejo — Soluções em equipes para supermercados"></a>
   <nav id="menu"></nav>
 </header>
+<div id="instalar"></div>
 <main id="app"></main>
 <footer>
   <p><strong>Líder Varejo</strong> — Soluções em equipes para supermercados</p>
   <p id="rodapeContato"></p>
 </footer>
+<nav id="menuInferior" aria-label="Navegação do aplicativo"></nav>
 <script src="/app.js"></script>
 </body>
 </html>
