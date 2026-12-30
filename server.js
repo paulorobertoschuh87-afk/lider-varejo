@@ -96,6 +96,16 @@ async function initDb() {
       status TEXT, paid_claimed_at TEXT, confirmed_at TEXT, expires_at TEXT, created_at TEXT)`,
     `CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY, kind TEXT, ref_id INTEGER, created_at TEXT)`,
+    // Diárias por demanda: mercado publica o dia, trabalhador se candidata.
+    `CREATE TABLE IF NOT EXISTS shifts(
+      id ${ID}, market_id INTEGER, role TEXT, date TEXT,
+      start_time TEXT, end_time TEXT, amount_cents INTEGER,
+      city TEXT, uf TEXT, neighborhood TEXT, spots INTEGER DEFAULT 1,
+      description TEXT, created_at TEXT, active INTEGER DEFAULT 1)`,
+    `CREATE TABLE IF NOT EXISTS shift_applications(
+      id ${ID}, shift_id INTEGER, worker_id INTEGER,
+      status TEXT DEFAULT 'pendente', created_at TEXT, decided_at TEXT,
+      UNIQUE(shift_id, worker_id))`,
     `CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)`,
   ];
   for (const sql of ddl) await db.run(sql);
@@ -119,6 +129,11 @@ const SECTORS = {
   'Entregas': ['Entregador(a)', 'Motorista', 'Auxiliar de entregas'],
   'Administrativo': ['Auxiliar administrativo', 'Auxiliar de RH', 'Financeiro', 'Recepcionista'],
 };
+// Funções das diárias por demanda (as mais pedidas em supermercado).
+const SHIFT_ROLES = [
+  'Repositor(a)', 'Operador(a) de caixa', 'Empacotador(a)', 'Auxiliar de padaria',
+  'Auxiliar de açougue', 'Auxiliar de limpeza', 'Outros',
+];
 const PLANS = {
   mensal: { label: 'Mensal', months: 1, priceKey: 'price_monthly_cents' },
   trimestral: { label: 'Trimestral', months: 3, priceKey: 'price_quarterly_cents' },
@@ -179,6 +194,32 @@ function publicWorker(w, showPhone) {
   };
 }
 
+// ---------- diárias ----------
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+async function acceptedCount(shiftId) {
+  const r = await db.get("SELECT COUNT(*) c FROM shift_applications WHERE shift_id=? AND status='aceita'", shiftId);
+  return Number(r.c);
+}
+async function publicShift(s, workerId) {
+  const accepted = await acceptedCount(s.id);
+  let myStatus = null;
+  if (workerId) {
+    const a = await db.get('SELECT status FROM shift_applications WHERE shift_id=? AND worker_id=?', s.id, workerId);
+    myStatus = a ? a.status : null;
+  }
+  return {
+    id: s.id, marketId: s.market_id, marketName: s.market_name || null,
+    role: s.role, date: s.date, startTime: s.start_time, endTime: s.end_time,
+    amountCents: Number(s.amount_cents), city: s.city, uf: s.uf,
+    neighborhood: s.neighborhood, spots: Number(s.spots), accepted,
+    spotsLeft: Math.max(0, Number(s.spots) - accepted),
+    description: s.description, active: !!s.active, myStatus,
+  };
+}
+
 // ---------- Pix (BR Code / copia e cola) ----------
 function pixField(id, value) { return id + String(value.length).padStart(2, '0') + value; }
 function crc16(str) {
@@ -217,14 +258,18 @@ function readBody(req) {
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { resolve({}); } });
   });
 }
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json; charset=utf-8', '.json': 'application/json; charset=utf-8' };
 function serveStatic(req, res, urlPath) {
   const file = urlPath === '/' ? 'index.html' : urlPath.replace(/^\//, '');
   const full = path.join(__dirname, 'public', file);
   if (!full.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
     res.writeHead(404); return res.end('Não encontrado');
   }
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+  const headers = { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' };
+  // Service worker e manifest sempre frescos, para o app atualizar sem travar.
+  if (file === 'sw.js' || file === 'manifest.webmanifest') headers['Cache-Control'] = 'no-cache';
+  if (file === 'sw.js') headers['Service-Worker-Allowed'] = '/';
+  res.writeHead(200, headers);
   fs.createReadStream(full).pipe(res);
 }
 
@@ -245,6 +290,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/bootstrap' && req.method === 'GET') {
       return sendJson(res, 200, {
         sectors: SECTORS,
+        shiftRoles: SHIFT_ROLES,
         plans: Object.entries(PLANS).map(([id, pl]) => ({ id, label: pl.label, months: pl.months, priceCents: Number(setting(pl.priceKey)) })),
         pix: { keyDisplay: setting('pix_key_display'), bank: setting('pix_bank') },
         adminWhatsapp: setting('admin_whatsapp'),
@@ -258,6 +304,7 @@ const server = http.createServer(async (req, res) => {
           markets: Number((await db.get('SELECT COUNT(*) c FROM markets')).c),
           workers: Number((await db.get('SELECT COUNT(*) c FROM workers')).c),
           vacancies: Number((await db.get('SELECT COUNT(*) c FROM vacancies WHERE active=1')).c),
+          shifts: Number((await db.get('SELECT COUNT(*) c FROM shifts WHERE active=1 AND date>=?', todayStr())).c),
         },
       });
     }
@@ -278,6 +325,112 @@ const server = http.createServer(async (req, res) => {
       const rows = await db.all(`SELECT v.*, m.name AS market_name FROM vacancies v
         JOIN markets m ON m.id=v.market_id WHERE v.active=1 ORDER BY v.id DESC`);
       return sendJson(res, 200, { vacancies: rows });
+    }
+
+    // ---- diárias por demanda ----
+    if (p === '/api/diarias' && req.method === 'GET') {
+      const q = url.searchParams;
+      let rows = await db.all(`SELECT s.*, m.name AS market_name FROM shifts s
+        JOIN markets m ON m.id=s.market_id
+        WHERE s.active=1 AND s.date>=? ORDER BY s.date ASC, s.start_time ASC, s.id DESC`, todayStr());
+      if (q.get('role')) rows = rows.filter((r) => r.role === q.get('role'));
+      if (q.get('city')) rows = rows.filter((r) => (r.city || '').toLowerCase().includes(q.get('city').toLowerCase()));
+      const shifts = [];
+      for (const r of rows) shifts.push(await publicShift(r, myWorker ? myWorker.id : null));
+      return sendJson(res, 200, { shifts });
+    }
+    if (p === '/api/diarias' && req.method === 'POST') {
+      if (!myMarket) return sendJson(res, 401, { error: 'Entre como mercado para publicar uma diária.' });
+      const { role, date, startTime, endTime, neighborhood, description } = body;
+      const amountCents = body.amountCents != null
+        ? Math.round(Number(body.amountCents))
+        : Math.round(Number(String(body.amount || '').replace(',', '.')) * 100);
+      const spots = Math.min(50, Math.max(1, parseInt(body.spots, 10) || 1));
+      if (!SHIFT_ROLES.includes(role)) return sendJson(res, 400, { error: 'Escolha a função da diária.' });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || date < todayStr())
+        return sendJson(res, 400, { error: 'Escolha uma data de hoje em diante.' });
+      if (!/^\d{2}:\d{2}$/.test(startTime || '') || !/^\d{2}:\d{2}$/.test(endTime || ''))
+        return sendJson(res, 400, { error: 'Informe o horário de início e de fim.' });
+      if (!amountCents || amountCents <= 0) return sendJson(res, 400, { error: 'Informe o valor da diária.' });
+      const info = await db.run(`INSERT INTO shifts(market_id,role,date,start_time,end_time,amount_cents,city,uf,neighborhood,spots,description,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, myMarket.id, role, date, startTime, endTime,
+        amountCents, body.city || myMarket.city, body.uf || myMarket.uf, neighborhood || '', spots,
+        description || '', iso(now()));
+      const shift = await db.get('SELECT * FROM shifts WHERE id=?', info.id);
+      shift.market_name = myMarket.name;
+      return sendJson(res, 200, { ok: true, shift: await publicShift(shift, null) });
+    }
+    const mCandidatar = /^\/api\/diarias\/(\d+)\/candidatar$/.exec(p);
+    if (mCandidatar && req.method === 'POST') {
+      if (!myWorker) return sendJson(res, 401, { error: 'Cadastre-se como trabalhador para pegar diárias.' });
+      const shift = await db.get('SELECT * FROM shifts WHERE id=? AND active=1', Number(mCandidatar[1]));
+      if (!shift || shift.date < todayStr()) return sendJson(res, 404, { error: 'Essa diária não está mais disponível.' });
+      const existing = await db.get('SELECT * FROM shift_applications WHERE shift_id=? AND worker_id=?', shift.id, myWorker.id);
+      if (existing) return sendJson(res, 200, { ok: true, already: true, status: existing.status });
+      if ((await acceptedCount(shift.id)) >= Number(shift.spots))
+        return sendJson(res, 409, { error: 'As vagas dessa diária já foram preenchidas.' });
+      await db.run('INSERT INTO shift_applications(shift_id,worker_id,status,created_at) VALUES(?,?,?,?)',
+        shift.id, myWorker.id, 'pendente', iso(now()));
+      return sendJson(res, 200, { ok: true, status: 'pendente' });
+    }
+    const mCancelar = /^\/api\/diarias\/(\d+)\/cancelar$/.exec(p);
+    if (mCancelar && req.method === 'POST') {
+      if (!myMarket) return sendJson(res, 401, { error: 'Entre como mercado.' });
+      const shift = await db.get('SELECT * FROM shifts WHERE id=? AND market_id=?', Number(mCancelar[1]), myMarket.id);
+      if (!shift) return sendJson(res, 404, { error: 'Diária não encontrada.' });
+      await db.run('UPDATE shifts SET active=0 WHERE id=?', shift.id);
+      return sendJson(res, 200, { ok: true });
+    }
+    // Agenda do trabalhador: candidaturas dele (pendentes, aceitas, recusadas).
+    if (p === '/api/minha-agenda' && req.method === 'GET') {
+      if (!myWorker) return sendJson(res, 401, { error: 'Entre como trabalhador para ver sua agenda.' });
+      const rows = await db.all(`SELECT a.id AS application_id, a.status, s.*, m.name AS market_name, m.whatsapp AS market_whatsapp
+        FROM shift_applications a JOIN shifts s ON s.id=a.shift_id JOIN markets m ON m.id=s.market_id
+        WHERE a.worker_id=? ORDER BY s.date ASC, s.start_time ASC`, myWorker.id);
+      const agenda = [];
+      for (const r of rows) {
+        const shift = await publicShift(r, myWorker.id);
+        agenda.push({
+          applicationId: r.application_id, status: r.status, shift,
+          marketWhatsapp: r.status === 'aceita' ? r.market_whatsapp : null,
+        });
+      }
+      return sendJson(res, 200, { agenda });
+    }
+    // Diárias que o mercado publicou, com os candidatos de cada uma.
+    if (p === '/api/diarias/publicadas' && req.method === 'GET') {
+      if (!myMarket) return sendJson(res, 401, { error: 'Entre como mercado para ver suas diárias.' });
+      const rows = await db.all('SELECT * FROM shifts WHERE market_id=? ORDER BY date DESC, id DESC', myMarket.id);
+      const published = [];
+      for (const r of rows) {
+        r.market_name = myMarket.name;
+        const apps = await db.all(`SELECT w.*, a.id AS application_id, a.status AS application_status
+          FROM shift_applications a
+          JOIN workers w ON w.id=a.worker_id WHERE a.shift_id=? ORDER BY a.id ASC`, r.id);
+        published.push({
+          shift: await publicShift(r, null),
+          candidates: apps.map((a) => ({
+            applicationId: a.application_id, status: a.application_status,
+            // Telefone do candidato só aparece depois de aceitar.
+            worker: publicWorker(a, a.application_status === 'aceita'),
+          })),
+        });
+      }
+      return sendJson(res, 200, { published });
+    }
+    const mDecidir = /^\/api\/diarias\/candidatura\/(\d+)\/decidir$/.exec(p);
+    if (mDecidir && req.method === 'POST') {
+      if (!myMarket) return sendJson(res, 401, { error: 'Entre como mercado.' });
+      const decision = body.decision === 'aceita' ? 'aceita' : body.decision === 'recusada' ? 'recusada' : null;
+      if (!decision) return sendJson(res, 400, { error: 'Decisão inválida.' });
+      const appRow = await db.get(`SELECT a.*, s.market_id, s.spots FROM shift_applications a
+        JOIN shifts s ON s.id=a.shift_id WHERE a.id=?`, Number(mDecidir[1]));
+      if (!appRow || appRow.market_id !== myMarket.id) return sendJson(res, 404, { error: 'Candidatura não encontrada.' });
+      if (decision === 'aceita' && appRow.status !== 'aceita'
+          && (await acceptedCount(appRow.shift_id)) >= Number(appRow.spots))
+        return sendJson(res, 409, { error: 'As vagas dessa diária já foram preenchidas.' });
+      await db.run('UPDATE shift_applications SET status=?, decided_at=? WHERE id=?', decision, iso(now()), appRow.id);
+      return sendJson(res, 200, { ok: true, status: decision });
     }
 
     // ---- cadastros e login ----
